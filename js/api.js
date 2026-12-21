@@ -147,6 +147,9 @@ function seedMoney() {
       t(day(m, 6), 'repayment', 5000, 'm_razeen', 'p_family'),
       t(day(m, 4), 'loan', 10000, 'm_abdullah', 'm_razin', 'Laptop'),
       t(day(m, 9), 'repayment', 3000, 'm_razin', 'm_abdullah'),
+      t(day(prev, 25), 'loan', 15000, 'm_razin', '', 'Friend, for his shop', '', 'Ali'),
+      t(day(m, 7), 'repayment', 5000, '', 'm_razin', '', 'Ali', ''),
+      t(day(prev, 10), 'loan', 40000, 'm_abdullah', '', 'Cousin', '', 'Shameer'),
     ],
   };
 }

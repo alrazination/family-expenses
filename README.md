@@ -7,7 +7,7 @@ A family expense and budget tracker that works on phones and in the browser. It 
 - **Events** (for example *Wedding 2027*) have one total budget. You can see the total cost, how much each person paid and what is left in each category.
 - **Ongoing groups** (for example *Razin personal*) have a monthly budget for petrol, electricity, groceries and so on.
 - **Pending** expenses (money promised but not paid yet) count against the budget, so you see real commitments.
-- **Money pools and loans:** family members (or outside sources, such as relatives) put money into a shared pool, and anyone can borrow from it and pay it back. Loans between family members are tracked too, so you always see who owes whom.
+- **Money pools and loans:** family members (or outside sources, such as relatives) put money into a shared pool, and anyone can borrow from it and pay it back. Loans between family members, and money lent to or borrowed from people outside the family, are tracked too, so you always see who owes whom.
 - Works offline. Changes made without internet are saved on the phone and sent to the sheet when you're back online.
 - The family passcode is entered **once per phone**. After that the app opens straight away.
 
@@ -79,6 +79,8 @@ Any static host works, such as Netlify or Cloudflare Pages. It must use **https*
 | Put money into a pool, borrow, repay or take money out | **Money** → **+ Record money** (or the **+** button while on Money) |
 | See a pool's balance, who put in how much and who still owes it | **Money** → tap the pool |
 | See who owes whom between family members | **Money** → *Between family members* (tap **Record repayment** to settle) |
+| Record money you lent to someone outside the family | **Money** → **+ We lent money to someone** (or **Borrow** → *Someone else*) |
+| See how much outside people owe us, and to whom | **Money** → *Others owe us* (and *We owe others*, if any) |
 | Create a new pool | **Money** → **+ New pool** |
 | Search or filter all expenses | **Expenses** |
 | Add or remove family members, change currency | **Settings** (gear icon) |
@@ -96,14 +98,24 @@ You can also look at or edit the data directly in the Google Sheet. Deleted expe
 | **Put into pool** | Abdullah puts ₹50,000 into *Family pool*, or choose *Someone else* and type "Relatives" | Pool balance goes up |
 | **Borrow** | Razin borrows ₹10,000 from *Family pool*, or from Abdullah | Pool balance goes down; Razin now owes it |
 | **Repay** | Razin pays back ₹4,000 to the pool or person they borrowed from | What Razin owes goes down |
+| **Lend outside the family** | Razin lends ₹15,000 to Ali: **Borrow**, *Who is borrowing* → *Someone else* → "Ali", *Borrowing from* → Razin | Ali now owes Razin; shows under *Others owe us* |
+| **Outside repayment** | Ali pays back ₹5,000: tap **Record repayment** next to Ali | What Ali owes goes down |
 | **Take out** | ₹20,000 taken out of the pool to pay for something | Pool balance goes down; nobody owes it back |
 
 Loans between two people are netted: if Razin borrowed ₹10,000 from Abdullah and Abdullah later borrowed ₹3,000 from Razin, the app shows "Razin owes Abdullah ₹7,000". All entries are stored in the sheet's **Money** tab and pools in the **Pools** tab.
 
+Names of outside people are matched regardless of capital letters ("ali" and "Ali" are the same person). The form suggests names you've used before.
+
 ## Updating to a new version
 
-1. **App:** nothing to do. Phones pick up the new version the next time the app is opened, after a quick automatic reload.
-2. **Google script:** when `apps-script/Code.gs` changes, open your sheet → **Extensions → Apps Script**, replace the code with the new version, put your passcode back in, and click **Save**. Then go to **Deploy → Manage deployments → ✎ Edit → Version: New version → Deploy**. The URL stays the same. Any new tabs are created automatically the next time the app connects.
+**App:** nothing to do. Phones pick up the new version the next time the app is opened, after a quick automatic reload.
+
+**Google script:** from script version 3, the script is general-purpose storage. When the app saves a new kind of record or a new field, the script creates the tab or column itself, so **new app features don't need a script update**. If you are on an older version, Settings shows a yellow note. Update once:
+
+1. Open your sheet → **Extensions → Apps Script**, replace all the code with the new [`apps-script/Code.gs`](apps-script/Code.gs), put your passcode back in, and click **Save**.
+2. Go to **Deploy → Manage deployments → ✎ Edit → Version: New version → Deploy**. The URL stays the same.
+
+To check which version is running, open the Web App URL: it shows `"version": 3`.
 
 ## Files
 

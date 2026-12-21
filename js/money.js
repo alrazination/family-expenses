@@ -14,22 +14,44 @@ export const TYPES = {
 
 const EPS = 0.005;
 
+// People outside the family have no id; they are identified by name ("ext:<name in lowercase>").
+export const extKey = (name) => `ext:${String(name || '').trim().toLowerCase()}`;
+export const isExt = (key) => String(key || '').startsWith('ext:');
+export const fromKey = (t) => t.from_id || (t.from_name ? extKey(t.from_name) : '');
+export const toKey = (t) => t.to_id || (t.to_name ? extKey(t.to_name) : '');
+
 export function nameOf(state, id, fallback) {
   return state.members.find((m) => m.id === id)?.name
     || state.pools.find((p) => p.id === id)?.name
     || fallback || 'Unknown';
 }
 
+/** Display names for outside people, as last typed. */
+export function outsideNames(state) {
+  const map = new Map();
+  for (const t of [...state.transfers].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (t.from_name && !t.from_id) map.set(extKey(t.from_name), t.from_name.trim());
+    if (t.to_name && !t.to_id) map.set(extKey(t.to_name), t.to_name.trim());
+  }
+  return map;
+}
+
+export function keyName(state, key, names = outsideNames(state)) {
+  return isExt(key) ? (names.get(key) || key.slice(4)) : nameOf(state, key);
+}
+
 export const isPool = (state, id) => state.pools.some((p) => p.id === id);
 
-/** Who owes whom, netted per pair. Returns [{ debtor, creditor, amount }]. */
+/** Who owes whom, netted per pair. Returns [{ debtor, creditor, debtorName, creditorName, amount }].
+ *  debtor / creditor are member or pool ids, or "ext:<name>" for people outside the family. */
 export function debts(state) {
   const owe = new Map(); // "debtor|creditor" -> amount
-  const add = (d, c, amt) => { const k = `${d}|${c}`; owe.set(k, (owe.get(k) || 0) + amt); };
+  const add = (d, c, amt) => { if (!d || !c) return; const k = `${d}|${c}`; owe.set(k, (owe.get(k) || 0) + amt); };
   for (const t of state.transfers) {
-    if (t.type === 'loan' && t.to_id && t.from_id) add(t.to_id, t.from_id, t.amount);
-    if (t.type === 'repayment' && t.from_id && t.to_id) add(t.from_id, t.to_id, -t.amount);
+    if (t.type === 'loan') add(toKey(t), fromKey(t), t.amount);
+    if (t.type === 'repayment') add(fromKey(t), toKey(t), -t.amount);
   }
+  const names = outsideNames(state);
   const seen = new Set(); const out = [];
   for (const k of owe.keys()) {
     const [a, b] = k.split('|');
@@ -40,7 +62,9 @@ export function debts(state) {
     if (net > EPS) out.push({ debtor: a, creditor: b, amount: net });
     else if (net < -EPS) out.push({ debtor: b, creditor: a, amount: -net });
   }
-  return out.sort((x, y) => y.amount - x.amount);
+  return out
+    .map((d) => ({ ...d, debtorName: keyName(state, d.debtor, names), creditorName: keyName(state, d.creditor, names) }))
+    .sort((x, y) => y.amount - x.amount);
 }
 
 /** Outstanding amount debtor owes creditor (0 if none). */
@@ -79,6 +103,14 @@ export function poolStats(state, pool) {
     outstanding: sum(borrowers, (d) => d.amount),
     contributors, borrowers, activity,
   };
+}
+
+/** Money that people outside the family owe us, and that we owe them. */
+export function outside(state) {
+  const all = debts(state);
+  const owedToUs = all.filter((d) => isExt(d.debtor) && !isExt(d.creditor));
+  const weOwe = all.filter((d) => !isExt(d.debtor) && isExt(d.creditor));
+  return { owedToUs, weOwe, owedTotal: sum(owedToUs, (d) => d.amount), oweTotal: sum(weOwe, (d) => d.amount) };
 }
 
 /** What one member owes and is owed (pools and people). */

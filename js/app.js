@@ -159,7 +159,7 @@ function homeMoneyCard() {
   const me = store.config.me;
   const pos = M.memberPosition(S(), me);
   if (!pools.length && !pos.owes.length && !pos.owedBy.length) return '';
-  const line = (d, mine) => `<div><span>${mine ? `You owe ${esc(M.nameOf(S(), d.creditor))}` : `${esc(M.nameOf(S(), d.debtor))} owes you`}</span><span class="${mine ? 'over-t' : 'ok-t'}">${money(d.amount)}</span></div>`;
+  const line = (d, mine) => `<div><span>${mine ? `You owe ${esc(d.creditorName)}` : `${esc(d.debtorName)} owes you`}</span><span class="${mine ? 'over-t' : 'ok-t'}">${money(d.amount)}</span></div>`;
   return `<section class="card">
     <div class="card-head"><h2>Money</h2><a class="link" href="#/money">Open</a></div>
     ${pools.length ? `<div class="kv">${pools.map((p) => `<a href="#/pool/${esc(p.id)}"><span>${esc(p.name)}</span><strong>${money(M.poolStats(S(), p).balance)}</strong></a>`).join('')}</div>` : ''}
@@ -277,7 +277,7 @@ function peopleView(r) {
       ${(() => {
         const pos = M.memberPosition(S(), m.id);
         if (!pos.owes.length && !pos.owedBy.length) return '';
-        return `<div class="kv divided">${pos.owes.map((d) => `<div><span>Owes ${esc(M.nameOf(S(), d.creditor))}</span><span class="over-t">${money(d.amount)}</span></div>`).join('')}${pos.owedBy.map((d) => `<div><span>${esc(M.nameOf(S(), d.debtor))} owes</span><span class="ok-t">${money(d.amount)}</span></div>`).join('')}</div>`;
+        return `<div class="kv divided">${pos.owes.map((d) => `<div><span>Owes ${esc(d.creditorName)}</span><span class="over-t">${money(d.amount)}</span></div>`).join('')}${pos.owedBy.map((d) => `<div><span>${esc(d.debtorName)} owes</span><span class="ok-t">${money(d.amount)}</span></div>`).join('')}</div>`;
       })()}
     </section>`;
   }).join('') || '<p class="empty">Add family members in Settings.</p>'}</div>`;
@@ -314,6 +314,7 @@ function settingsView() {
       : `<p class="muted small break">${esc(c.url || '')}</p>
          ${st.sheet_url ? `<a class="btn block" href="${esc(st.sheet_url)}" target="_blank" rel="noopener">Open the Google Sheet</a>` : ''}`}
     <p class="muted small">Status: ${esc(syncText())}</p>
+    ${c.mode === 'remote' && st.sheet_url && !(Number(st.script_version) >= 3) ? `<p class="warn-box">Your Google script is an older version. Update it once more (see README, "Updating"). After that, new app features won't need script updates.</p>` : ''}
     <div class="btn-row">
       <button class="btn" data-action="sync">Sync now</button>
       <button class="btn" data-action="change-connection">${c.mode === 'demo' ? 'Connect Google Sheet' : 'Change connection'}</button>
@@ -375,13 +376,20 @@ function transferList(list) {
   return out + '</div>';
 }
 
-function debtRows(list, { repay = true } = {}) {
-  if (!list.length) return '<p class="empty">Nobody owes anything. 🎉</p>';
+function repayAttrs(d) {
+  const side = (key, name, dir) => (M.isExt(key)
+    ? `data-${dir}="${OTHER}" data-${dir}-name="${esc(name)}"`
+    : `data-${dir}="${esc(key)}"`);
+  return `${side(d.debtor, d.debtorName, 'from')} ${side(d.creditor, d.creditorName, 'to')} data-amount="${d.amount}"`;
+}
+
+function debtRows(list, { empty = 'Nobody owes anything. 🎉' } = {}) {
+  if (!list.length) return `<p class="empty">${empty}</p>`;
   return `<div class="list">${list.map((d) => `
     <div class="row static">
-      ${partyAvatar(d.debtor)}
-      <span class="row-main"><span class="row-title">${esc(partyName(d.debtor))} owes ${esc(partyName(d.creditor))}</span>
-        ${repay && memberById(d.debtor) ? `<button class="link small-link" data-action="repay" data-from="${esc(d.debtor)}" data-to="${esc(d.creditor)}" data-amount="${d.amount}">Record repayment</button>` : ''}</span>
+      ${partyAvatar(d.debtor, d.debtorName)}
+      <span class="row-main"><span class="row-title">${esc(d.debtorName)} owes ${esc(d.creditorName)}</span>
+        ${poolById(d.debtor) ? '' : `<button class="link small-link" data-action="repay" ${repayAttrs(d)}>Record repayment</button>`}</span>
       <span class="row-end"><span class="amt">${money(d.amount)}</span></span>
     </div>`).join('')}</div>`;
 }
@@ -390,9 +398,10 @@ function moneyView() {
   const pools = [...S().pools].sort((a, b) => (a.status === 'closed') - (b.status === 'closed') || a.name.localeCompare(b.name));
   const all = M.debts(S());
   const between = all.filter((d) => memberById(d.debtor) && memberById(d.creditor));
+  const out = M.outside(S());
   const recent = [...S().transfers].sort((a, b) => b.date.localeCompare(a.date) || String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 8);
   return `
-  <p class="lead">Pools are shared money that people put into and can borrow from. Loans between family members are tracked here too.</p>
+  <p class="lead">Pools are shared money that people put into and can borrow from. Loans between family members, and with people outside the family, are tracked here too.</p>
   <div class="btn-row two-btns">
     <button class="btn primary" data-action="new-money">+ Record money</button>
     <button class="btn" data-action="new-pool">+ New pool</button>
@@ -417,6 +426,17 @@ function moneyView() {
     <div class="card-head"><h2>Between family members</h2></div>
     ${debtRows(between)}
   </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Others owe us</h2><span class="ok-t">${money(out.owedTotal)}</span></div>
+    ${debtRows(out.owedToUs, { empty: 'Nobody outside the family owes us anything.' })}
+    <button class="btn block" data-action="new-money" data-type="loan" data-to="${OTHER}">+ We lent money to someone</button>
+  </section>
+
+  ${out.weOwe.length ? `<section class="card">
+    <div class="card-head"><h2>We owe others</h2><span class="over-t">${money(out.oweTotal)}</span></div>
+    ${debtRows(out.weOwe)}
+  </section>` : ''}
 
   <section>
     <div class="section-head"><h2>Recent</h2></div>
@@ -476,7 +496,7 @@ function partyChips(name, ids, selected, { other = false, otherName = '' } = {})
   const chips = ids.map((id) => radio(name, id, partyName(id), id === selected, memberById(id)?.color)).join('');
   const otherChip = other ? radio(name, OTHER, 'Someone else', selected === OTHER) : '';
   const otherInput = other
-    ? `<input class="input other-name" name="${name === 'from_id' ? 'from_name' : 'to_name'}" placeholder="Who? (e.g. Relatives, Salary)" maxlength="80" value="${esc(otherName)}" ${selected === OTHER ? '' : 'hidden'}>`
+    ? `<input class="input other-name" name="${name === 'from_id' ? 'from_name' : 'to_name'}" list="outside-names" placeholder="Name (e.g. Ali, Relatives)" maxlength="80" autocomplete="off" value="${esc(otherName)}" ${selected === OTHER ? '' : 'hidden'}>`
     : '';
   return `<div class="chips">${chips}${otherChip}</div>${otherInput}`;
 }
@@ -493,16 +513,26 @@ function moneyFields(type, v) {
       return field('Into pool', partyChips('to_id', pools, v.to_id))
         + field('Who put it in', partyChips('from_id', members, v.from_id, { other: true, otherName: v.from_name }));
     case 'loan': {
+      // Someone outside the family can borrow from us, or lend to one of us (not to each other).
+      const outsider = v.to_id === OTHER;
       const lenders = [...pools, ...members.filter((id) => id !== v.to_id)];
-      return field('Who is borrowing', partyChips('to_id', members, v.to_id))
-        + field('Borrowing from', partyChips('from_id', lenders, lenders.includes(v.from_id) ? v.from_id : lenders[0]));
+      const from = lenders.includes(v.from_id) || (!outsider && v.from_id === OTHER) ? v.from_id : lenders[0];
+      return field('Who is borrowing', partyChips('to_id', members, v.to_id, { other: true, otherName: v.to_name }))
+        + field('Borrowing from', partyChips('from_id', lenders, from, { other: !outsider, otherName: v.from_name }));
     }
     case 'repayment': {
+      const outsider = v.from_id === OTHER;
+      const payer = outsider ? M.extKey(v.from_name) : v.from_id;
       const lenders = [...pools, ...members.filter((id) => id !== v.from_id)];
-      const owedTo = M.debts(S()).find((d) => d.debtor === v.from_id)?.creditor;
-      const pick = lenders.includes(v.to_id) ? v.to_id : (lenders.includes(owedTo) ? owedTo : lenders[0]);
-      return field('Who is paying back', partyChips('from_id', members, v.from_id))
-        + field('Paying back to', partyChips('to_id', lenders, pick));
+      const owedTo = M.debts(S()).find((d) => d.debtor === payer)?.creditor;
+      let pick = v.to_id;
+      let toName = v.to_name;
+      if (!(lenders.includes(pick) || (!outsider && pick === OTHER))) {
+        if (owedTo && M.isExt(owedTo) && !outsider) { pick = OTHER; toName = M.keyName(S(), owedTo); }
+        else pick = lenders.includes(owedTo) ? owedTo : lenders[0];
+      }
+      return field('Who is paying back', partyChips('from_id', members, v.from_id, { other: true, otherName: v.from_name }))
+        + field('Paying back to', partyChips('to_id', lenders, pick, { other: !outsider, otherName: toName }));
     }
     default:
       return field('From pool', partyChips('from_id', pools, v.from_id))
@@ -517,27 +547,33 @@ function defaults(type, preset = {}) {
   const base = {
     contribution: { from_id: me, to_id: pool },
     loan: { from_id: pool, to_id: me },
-    repayment: { from_id: me, to_id: myDebt?.creditor || pool },
+    repayment: myDebt && M.isExt(myDebt.creditor)
+      ? { from_id: me, to_id: OTHER, to_name: myDebt.creditorName }
+      : { from_id: me, to_id: myDebt?.creditor || pool },
     withdrawal: { from_id: pool, to_id: me },
   }[type];
   return { from_name: '', to_name: '', ...base, ...preset };
 }
 
+const keyOf = (id, name) => (id === OTHER ? (String(name || '').trim() ? M.extKey(name) : '') : id);
+const labelOf = (id, name) => (id === OTHER ? (String(name || '').trim() || 'Someone') : partyName(id));
+
 function moneyHint(form) {
   const d = Object.fromEntries(new FormData(form).entries());
+  const fromK = keyOf(d.from_id, d.from_name); const toK = keyOf(d.to_id, d.to_name);
   const pool = poolById(d.from_id);
   if ((d.type === 'loan' || d.type === 'withdrawal') && pool) {
     return `${esc(pool.name)} has ${money(M.poolStats(S(), pool).balance)} available.`;
   }
-  if (d.type === 'repayment' && d.from_id && d.to_id) {
-    const o = M.owed(S(), d.from_id, d.to_id);
+  if (d.type === 'repayment' && fromK && toK) {
+    const o = M.owed(S(), fromK, toK);
     return o > 0
-      ? `${esc(partyName(d.from_id))} owes ${esc(partyName(d.to_id))} ${money(o)}. <button type="button" class="link" data-action="fill-amount" data-amount="${o}">Repay all</button>`
-      : `${esc(partyName(d.from_id))} doesn't owe ${esc(partyName(d.to_id))} anything.`;
+      ? `${esc(labelOf(d.from_id, d.from_name))} owes ${esc(labelOf(d.to_id, d.to_name))} ${money(o)}. <button type="button" class="link" data-action="fill-amount" data-amount="${o}">Repay all</button>`
+      : `${esc(labelOf(d.from_id, d.from_name))} doesn't owe ${esc(labelOf(d.to_id, d.to_name))} anything.`;
   }
-  if (d.type === 'loan' && d.from_id && d.to_id) {
-    const o = M.owed(S(), d.to_id, d.from_id);
-    return o > 0 ? `${esc(partyName(d.to_id))} already owes ${esc(partyName(d.from_id))} ${money(o)}.` : '';
+  if (d.type === 'loan' && fromK && toK) {
+    const o = M.owed(S(), toK, fromK);
+    return o > 0 ? `${esc(labelOf(d.to_id, d.to_name))} already owes ${esc(labelOf(d.from_id, d.from_name))} ${money(o)}.` : '';
   }
   return '';
 }
@@ -556,6 +592,7 @@ function moneyForm(existing, preset = {}) {
     <label class="amount-field">${sym ? `<span class="cur">${esc(sym)}</span>` : ''}
       <input name="amount" inputmode="decimal" placeholder="0" value="${existing ? esc(existing.amount) : esc(preset.amount || '')}" autocomplete="off" autofocus aria-label="Amount"></label>
     <div id="money-fields" class="stack">${moneyFields(type0, v0)}</div>
+    <datalist id="outside-names">${[...M.outsideNames(S()).values()].map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
     <p id="money-hint" class="hint"></p>
     <div class="two">
       <label class="field"><span>Date</span><input class="input" type="date" name="date" value="${esc(existing?.date || today())}"></label>
@@ -569,7 +606,7 @@ function moneyForm(existing, preset = {}) {
       const form = ev.target.form;
       const type = form.querySelector('input[name=type]:checked')?.value;
       if (ev.target.name === 'type') $('#money-fields').innerHTML = moneyFields(type, defaults(type));
-      else if ((type === 'loan' && ev.target.name === 'to_id') || (type === 'repayment' && ev.target.name === 'from_id')) {
+      else if ((type === 'loan' && ev.target.name === 'to_id') || (type === 'repayment' && (ev.target.name === 'from_id' || ev.target.name === 'from_name'))) {
         // the person can't borrow from / repay themselves: rebuild the other list without them
         const d = Object.fromEntries(new FormData(form).entries());
         $('#money-fields').innerHTML = moneyFields(type, d);
@@ -590,6 +627,8 @@ function moneyForm(existing, preset = {}) {
         to_id: d.to_id === OTHER ? '' : (d.to_id || ''), to_name: d.to_id === OTHER ? (d.to_name || '').trim() : '',
         created_by: existing?.created_by || store.config.me || '',
       };
+      if (d.from_id === OTHER && !rec.from_name) { toast('Type the name of the other person.', 'bad'); return false; }
+      if (d.to_id === OTHER && !rec.to_name) { toast('Type the name of the other person.', 'bad'); return false; }
       if (!rec.from_id && !rec.from_name) { toast('Choose where the money came from.', 'bad'); return false; }
       if (!rec.to_id && !rec.to_name) { toast('Choose where the money went.', 'bad'); return false; }
       if (rec.from_id && rec.from_id === rec.to_id) { toast('From and to must be different.', 'bad'); return false; }
@@ -602,8 +641,8 @@ function moneyForm(existing, preset = {}) {
         if (rec.amount > bal + 0.005 && !confirm(`${pool.name} only has ${money(bal)}. Save anyway?`)) return false;
       }
       if (rec.type === 'repayment') {
-        const o = M.owed(others, rec.from_id, rec.to_id);
-        if (rec.amount > o + 0.005 && !confirm(`${partyName(rec.from_id)} only owes ${partyName(rec.to_id)} ${money(o)}. Save anyway?`)) return false;
+        const o = M.owed(others, M.fromKey(rec), M.toKey(rec));
+        if (rec.amount > o + 0.005 && !confirm(`${labelOf(d.from_id, d.from_name)} only owes ${labelOf(d.to_id, d.to_name)} ${money(o)}. Save anyway?`)) return false;
       }
       if (!existing) rec.created_at = new Date().toISOString();
       store.save('transfers', rec);
@@ -944,6 +983,7 @@ const ACTIONS = {
     if (el.dataset.type) preset.type = el.dataset.type;
     if (el.dataset.from) preset.from_id = el.dataset.from;
     if (el.dataset.to) preset.to_id = el.dataset.to;
+    if (preset.type === 'loan' && preset.to_id === OTHER) preset.from_id = store.config.me;
     moneyForm(null, preset);
   },
   'edit-money': (el) => { const t = S().transfers.find((x) => x.id === el.dataset.id); if (t) moneyForm(t); },
@@ -951,7 +991,10 @@ const ACTIONS = {
     if (!confirm('Delete this money entry?')) return;
     store.remove('transfers', el.dataset.id); closeSheet(); toast('Deleted');
   },
-  repay: (el) => moneyForm(null, { type: 'repayment', from_id: el.dataset.from, to_id: el.dataset.to, amount: Math.round(Number(el.dataset.amount) * 100) / 100 }),
+  repay: (el) => moneyForm(null, {
+    type: 'repayment', from_id: el.dataset.from, from_name: el.dataset.fromName || '', to_id: el.dataset.to, to_name: el.dataset.toName || '',
+    amount: Math.round(Number(el.dataset.amount) * 100) / 100,
+  }),
   'fill-amount': (el) => { $('#sheet-form input[name=amount]').value = Math.round(Number(el.dataset.amount) * 100) / 100; },
   'new-pool': () => poolForm(null),
   'edit-pool': (el) => poolForm(poolById(el.dataset.id)),
