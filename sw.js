@@ -1,5 +1,5 @@
 // Bump VERSION whenever app files change so phones pick up the new version.
-const VERSION = 'fe-v3';
+const VERSION = 'fe-v4';
 const SHELL = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
   'js/app.js', 'js/api.js', 'js/calc.js', 'js/money.js', 'js/store.js', 'js/util.js',

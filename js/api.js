@@ -126,6 +126,8 @@ function seedDemo() {
     e(day(m, 9), 1299, 'Bedsheet', 'g_razin', 'c_items', 'm_razin'),
     e(day(prev, 15), 5600, 'Petrol (month)', 'g_razin', 'c_petrol', 'm_razin'),
   ];
+  // One wedding expense paid out of the family pool
+  expenses.find((x) => x.description === 'Stage flowers').pool_id = 'p_family';
   return { members, groups, categories: cats, expenses, ...seedMoney(), settings: { currency: 'INR' } };
 }
 

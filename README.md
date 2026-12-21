@@ -78,6 +78,7 @@ Any static host works, such as Netlify or Cloudflare Pages. It must use **https*
 | See each person's spending this month, and what they owe or are owed | **People** |
 | Put money into a pool, borrow, repay or take money out | **Money** → **+ Record money** (or the **+** button while on Money) |
 | See a pool's balance, who put in how much and who still owes it | **Money** → tap the pool |
+| Pay an expense out of a pool | When adding the expense, choose the pool under **Paid from** (or on the pool's page, **+ Pay an expense from this pool**) |
 | See who owes whom between family members | **Money** → *Between family members* (tap **Record repayment** to settle) |
 | Record money you lent to someone outside the family | **Money** → **+ We lent money to someone** (or **Borrow** → *Someone else*) |
 | See how much outside people owe us, and to whom | **Money** → *Others owe us* (and *We owe others*, if any) |
@@ -100,6 +101,7 @@ You can also look at or edit the data directly in the Google Sheet. Deleted expe
 | **Repay** | Razin pays back ₹4,000 to the pool or person they borrowed from | What Razin owes goes down |
 | **Lend outside the family** | Razin lends ₹15,000 to Ali: **Borrow**, *Who is borrowing* → *Someone else* → "Ali", *Borrowing from* → Razin | Ali now owes Razin; shows under *Others owe us* |
 | **Outside repayment** | Ali pays back ₹5,000: tap **Record repayment** next to Ali | What Ali owes goes down |
+| **Expense paid from a pool** | Tent hire ₹12,000, *Paid from* → Family pool | Pool balance goes down once the expense is *Paid* (a *Pending* one shows as upcoming). In *Who paid*, it counts under the pool, not the person |
 | **Take out** | ₹20,000 taken out of the pool to pay for something | Pool balance goes down; nobody owes it back |
 
 Loans between two people are netted: if Razin borrowed ₹10,000 from Abdullah and Abdullah later borrowed ₹3,000 from Razin, the app shows "Razin owes Abdullah ₹7,000". All entries are stored in the sheet's **Money** tab and pools in the **Pools** tab.

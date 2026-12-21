@@ -94,12 +94,16 @@ export function poolStats(state, pool) {
     .map((c) => ({ ...c, member: state.members.find((m) => m.id === c.id), share: putIn ? c.total / putIn : 0 }))
     .sort((a, b) => b.total - a.total);
 
+  const poolExpenses = state.expenses.filter((e) => e.pool_id === pool.id);
+  const spent = sum(poolExpenses.filter((e) => e.status !== 'pending'));
+  const upcoming = sum(poolExpenses.filter((e) => e.status === 'pending'));
+
   const borrowers = debts(state).filter((d) => d.creditor === pool.id);
   const activity = T.filter((t) => t.to_id === pool.id || t.from_id === pool.id);
 
   return {
-    pool, putIn, lent, repaid: back, takenOut: out,
-    balance: putIn - lent + back - out,
+    pool, putIn, lent, repaid: back, takenOut: out, spent, upcoming, expenses: poolExpenses,
+    balance: putIn - lent + back - out - spent,
     outstanding: sum(borrowers, (d) => d.amount),
     contributors, borrowers, activity,
   };

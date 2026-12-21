@@ -221,7 +221,7 @@ function upsert(table, rec, allowDelete) {
   // Add any new fields as new columns at the end.
   let headers = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(String);
   const wanted = ['created_at'].concat(Object.keys(clean));
-  const missing = wanted.filter(k => headers.indexOf(k) < 0);
+  const missing = wanted.filter((k, i) => headers.indexOf(k) < 0 && wanted.indexOf(k) === i);
   if (headers.length + missing.length > MAX_FIELDS) throw new Error('Too many fields.');
   if (missing.length) {
     sh.getRange(1, headers.length + 1, 1, missing.length).setValues([missing]);

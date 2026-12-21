@@ -33,14 +33,18 @@ export function byPerson(state, exps) {
   const total = sum(exps);
   const map = new Map();
   for (const e of exps) {
-    const k = e.paid_by || '';
+    const k = e.pool_id || e.paid_by || ''; // paid from a pool: the pool paid, not the person
     const o = map.get(k) || { id: k, paid: 0, pending: 0 };
     if (e.status === 'pending') o.pending += Number(e.amount) || 0;
     else o.paid += Number(e.amount) || 0;
     map.set(k, o);
   }
   return [...map.values()]
-    .map((o) => ({ ...o, member: state.members.find((m) => m.id === o.id), total: o.paid + o.pending, share: total ? (o.paid + o.pending) / total : 0 }))
+    .map((o) => {
+      const member = state.members.find((m) => m.id === o.id);
+      const pool = (state.pools || []).find((p) => p.id === o.id);
+      return { ...o, member, pool, name: member?.name || pool?.name || 'Unknown', total: o.paid + o.pending, share: total ? (o.paid + o.pending) / total : 0 };
+    })
     .sort((a, b) => b.total - a.total);
 }
 

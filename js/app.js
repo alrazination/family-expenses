@@ -35,13 +35,14 @@ const typeBadge = (g) => `<span class="badge ${calc.isEvent(g) ? 'event' : 'mont
 
 function expenseRow(e, { showGroup = true } = {}) {
   const c = catById(e.category_id); const g = groupById(e.group_id); const m = memberById(e.paid_by);
+  const pool = e.pool_id ? S().pools.find((p) => p.id === e.pool_id) : null;
   const sub = [c?.name || 'Uncategorised', showGroup ? g?.name : null].filter(Boolean).join(' · ');
   return `<button class="row" data-action="edit-expense" data-id="${esc(e.id)}">
-    ${avatar(m)}
+    ${pool ? `<span class="avatar pool" aria-hidden="true">${ICON.pool}</span>` : avatar(m)}
     <span class="row-main"><span class="row-title">${esc(e.description || c?.name || 'Expense')}</span>
       <span class="row-sub">${esc(sub)}</span></span>
     <span class="row-end"><span class="amt">${money(e.amount)}</span>
-      ${e.status === 'pending' ? '<span class="badge pending">Pending</span>' : `<span class="row-sub">${esc(m?.name || '')}</span>`}</span>
+      ${e.status === 'pending' ? '<span class="badge pending">Pending</span>' : `<span class="row-sub">${esc(pool ? pool.name : (m?.name || ''))}</span>`}</span>
   </button>`;
 }
 
@@ -59,10 +60,10 @@ function expenseList(list, opts) {
 function personRows(rows) {
   if (!rows.length) return `<p class="empty">Nothing paid yet.</p>`;
   return `<div class="list">${rows.map((p) => `
-    <a class="row" href="#/expenses?person=${encodeURIComponent(p.id)}">
-      ${avatar(p.member)}
-      <span class="row-main"><span class="row-title">${esc(p.member?.name || 'Unknown')}</span>
-        <span class="share"><span style="width:${(p.share * 100).toFixed(1)}%;background:${esc(p.member?.color || '#888')}"></span></span></span>
+    <a class="row" href="${p.pool ? `#/pool/${encodeURIComponent(p.id)}` : `#/expenses?person=${encodeURIComponent(p.id)}`}">
+      ${p.pool ? `<span class="avatar pool" aria-hidden="true">${ICON.pool}</span>` : avatar(p.member)}
+      <span class="row-main"><span class="row-title">${esc(p.name)}</span>
+        <span class="share"><span style="width:${(p.share * 100).toFixed(1)}%;background:${esc(p.member?.color || (p.pool ? 'var(--accent)' : '#888'))}"></span></span></span>
       <span class="row-end"><span class="amt">${money(p.total)}</span>
         <span class="row-sub">${Math.round(p.share * 100)}%</span>${p.pending ? `<span class="row-sub">${money(p.pending)} pending</span>` : ''}</span>
     </a>`).join('')}</div>`;
@@ -136,7 +137,7 @@ function homeView() {
         <div class="card-head"><h3>${esc(s.group.name)}</h3>${s.status === 'over' ? '<span class="badge over">Over</span>' : ''}</div>
         <div class="ev-nums"><span class="big">${money(s.used)}</span><span class="muted">of ${s.budget > 0 ? money(s.budget) : 'no budget'}</span></div>
         ${bar(s.budget, s.used, s.status)}
-        <div class="ev-foot"><span>${remainingText(s)}</span>${top ? `<span class="muted">Most paid: ${esc(top.member?.name || '?')}</span>` : ''}</div>
+        <div class="ev-foot"><span>${remainingText(s)}</span>${top ? `<span class="muted">Most paid: ${esc(top.name)}</span>` : ''}</div>
       </a>`;
     }).join('')}</div>
   </section>` : ''}
@@ -178,7 +179,7 @@ function expensesView(r) {
   <div class="filters">
     <input id="f-q" class="input" type="search" placeholder="Search expenses" value="${esc(filters.q)}" autocomplete="off">
     <div class="filter-row">
-      <select id="f-person" class="input">${opt('', 'Everyone', filters.person)}${S().members.map((m) => opt(m.id, m.name, filters.person)).join('')}</select>
+      <select id="f-person" class="input">${opt('', 'Everyone', filters.person)}${S().members.map((m) => opt(m.id, m.name, filters.person)).join('')}${S().pools.map((p) => opt(p.id, `${p.name} (pool)`, filters.person)).join('')}</select>
       <select id="f-group" class="input">${opt('', 'All groups', filters.group)}${[...S().groups].sort(groupOrder).map((g) => opt(g.id, g.name, filters.group)).join('')}</select>
       <select id="f-month" class="input">${opt('', 'All time', filters.month)}${months.map((m) => opt(m, monthLabel(m, true), filters.month)).join('')}</select>
     </div>
@@ -189,7 +190,7 @@ function expensesView(r) {
 function expenseResults() {
   const q = filters.q.trim().toLowerCase();
   const list = S().expenses.filter((e) => {
-    if (filters.person && e.paid_by !== filters.person) return false;
+    if (filters.person && (e.pool_id || e.paid_by) !== filters.person) return false;
     if (filters.group && e.group_id !== filters.group) return false;
     if (filters.month && !e.date.startsWith(filters.month)) return false;
     if (q) {
@@ -263,8 +264,8 @@ function peopleView(r) {
   return `
   ${monthSwitch(month, '#/people?')}
   <div class="cards">${S().members.map((m) => {
-    const mine = mo.all.filter((e) => e.paid_by === m.id);
-    const allTime = calc.sum(S().expenses.filter((e) => e.paid_by === m.id));
+    const mine = mo.all.filter((e) => e.paid_by === m.id && !e.pool_id);
+    const allTime = calc.sum(S().expenses.filter((e) => e.paid_by === m.id && !e.pool_id));
     const byGroup = new Map();
     for (const e of mine) byGroup.set(e.group_id, (byGroup.get(e.group_id) || 0) + e.amount);
     const groupsList = [...byGroup.entries()].sort((a, b) => b[1] - a[1]);
@@ -414,6 +415,7 @@ function moneyView() {
       <div class="ev-nums"><span class="big ${s.balance < 0 ? 'over-t' : ''}">${money(s.balance)}</span><span class="muted">in the pool</span></div>
       <div class="kv">
         <div><span>Put in</span><span>${money(s.putIn)}</span></div>
+        ${s.spent ? `<div><span>Spent on expenses</span><span>${money(s.spent)}</span></div>` : ''}
         <div><span>Lent out, not yet repaid</span><span>${money(s.outstanding)}</span></div>
         ${s.takenOut ? `<div><span>Taken out</span><span>${money(s.takenOut)}</span></div>` : ''}
       </div>
@@ -457,14 +459,16 @@ function poolView(r) {
     <div class="hero-sub">in the pool now</div>
     <div class="stats">
       <div><span class="k">Put in</span><span class="v">${money(s.putIn)}</span></div>
+      <div><span class="k">Spent</span><span class="v">${money(s.spent)}</span></div>
       <div><span class="k">Owed back</span><span class="v">${money(s.outstanding)}</span></div>
-      <div><span class="k">Taken out</span><span class="v">${money(s.takenOut)}</span></div>
     </div>
+    ${s.takenOut || s.upcoming ? `<div class="kv">${s.takenOut ? `<div><span>Taken out (not loans)</span><span>${money(s.takenOut)}</span></div>` : ''}${s.upcoming ? `<div><span>Pending expenses, not yet deducted</span><span class="warn-t">${money(s.upcoming)}</span></div>` : ''}</div>` : ''}
     <div class="btn-row pool-actions">
       <button class="btn" data-action="new-money" data-type="contribution" data-to="${esc(p.id)}">Put in</button>
       <button class="btn" data-action="new-money" data-type="loan" data-from="${esc(p.id)}">Borrow</button>
       <button class="btn" data-action="new-money" data-type="withdrawal" data-from="${esc(p.id)}">Take out</button>
     </div>
+    <button class="btn block" data-action="new-expense" data-pool="${esc(p.id)}">+ Pay an expense from this pool</button>
   </section>
 
   <section class="card">
@@ -483,7 +487,12 @@ function poolView(r) {
   </section>
 
   <section>
-    <div class="section-head"><h2>Activity</h2></div>
+    <div class="section-head"><h2>Expenses paid from this pool</h2><span class="muted">${money(s.spent + s.upcoming)}</span></div>
+    ${s.expenses.length ? expenseList(s.expenses) : '<p class="empty">None yet. Choose this pool under "Paid from" when adding an expense.</p>'}
+  </section>
+
+  <section>
+    <div class="section-head"><h2>Money in and out</h2></div>
     ${transferList(s.activity)}
   </section>`;
 }
@@ -822,19 +831,37 @@ function expenseForm(existing, preset = {}) {
   const groups = activeGroups();
   const e = existing || {
     id: '', amount: '', description: '', date: today(), status: 'paid', payment_method: '', notes: '',
-    paid_by: store.config.me || S().members[0]?.id,
+    paid_by: store.config.me || S().members[0]?.id, pool_id: preset.pool || '',
     group_id: preset.group || (groupById(last.group) && calc.isActive(groupById(last.group)) ? last.group : groups[0]?.id),
     category_id: preset.group ? '' : last.category,
   };
   if (!groups.length) { toast('Create a group first (Budgets → New).'); location.hash = '#/groups'; return; }
   const groupChoices = existing && !groups.some((g) => g.id === e.group_id) && groupById(e.group_id) ? [...groups, groupById(e.group_id)] : groups;
+  const poolChoices = S().pools.filter((p) => p.status !== 'closed' || p.id === e.pool_id);
   const sym = currencySymbol();
+  // Pool balance without this expense, so editing doesn't count it twice
+  const poolLeft = (poolId) => {
+    const p = S().pools.find((x) => x.id === poolId);
+    return p ? M.poolStats({ ...S(), expenses: S().expenses.filter((x) => x.id !== e.id) }, p).balance : 0;
+  };
+  const poolHint = (form) => {
+    const pid = form.querySelector('input[name=pool_id]:checked')?.value;
+    const el = $('#pool-hint'); if (!el) return;
+    if (!pid) { el.innerHTML = ''; return; }
+    const left = poolLeft(pid);
+    const amt = Number(String(form.querySelector('input[name=amount]').value).replace(/,/g, '')) || 0;
+    el.innerHTML = `${esc(S().pools.find((x) => x.id === pid)?.name)} has ${money(left)}${amt ? `; ${money(left - amt)} left after this` : ''}.`;
+    el.classList.toggle('over-t', amt > left);
+  };
 
   openSheet(existing ? 'Edit expense' : 'Add expense', `
     <label class="amount-field">${sym ? `<span class="cur">${esc(sym)}</span>` : ''}
       <input name="amount" inputmode="decimal" placeholder="0" value="${e.amount === '' ? '' : esc(e.amount)}" autocomplete="off" autofocus aria-label="Amount" required></label>
     <input class="input" name="description" placeholder="What was it for?" value="${esc(e.description)}" maxlength="200">
     <fieldset class="field"><legend>Paid by</legend><div class="chips">${S().members.map((m) => radio('paid_by', m.id, m.name, m.id === e.paid_by, m.color)).join('')}</div></fieldset>
+    ${poolChoices.length ? `<fieldset class="field"><legend>Paid from</legend><div class="chips">
+      ${radio('pool_id', '', 'Own money', !e.pool_id)}${poolChoices.map((p) => radio('pool_id', p.id, p.name, p.id === e.pool_id)).join('')}</div>
+      <p id="pool-hint" class="hint"></p></fieldset>` : ''}
     <fieldset class="field"><legend>Event / group</legend><div class="chips">${groupChoices.map((g) => radio('group_id', g.id, g.name, g.id === e.group_id)).join('')}</div></fieldset>
     <fieldset class="field"><legend>Category</legend><div class="chips" id="cat-chips">${categoryChips(e.group_id, e.category_id)}</div></fieldset>
     <div class="two">
@@ -853,25 +880,34 @@ function expenseForm(existing, preset = {}) {
     </div>`, {
     change(ev) {
       if (ev.target.name === 'group_id') $('#cat-chips').innerHTML = categoryChips(ev.target.value, '');
+      poolHint(ev.target.form);
     },
     submit(d) {
       const amount = Number(String(d.amount).replace(/,/g, ''));
       if (!(amount > 0)) { toast('Enter an amount more than 0.', 'bad'); return false; }
       if (!d.paid_by) { toast('Choose who paid.', 'bad'); return false; }
+      if (d.pool_id && (d.status || 'paid') === 'paid') {
+        const left = poolLeft(d.pool_id);
+        const name = S().pools.find((x) => x.id === d.pool_id)?.name;
+        if (amount > left + 0.005 && !confirm(`${name} only has ${money(left)}. Save anyway? The pool will go below zero.`)) return false;
+      }
       if (!d.group_id) { toast('Choose an event or group.', 'bad'); return false; }
       if (!d.category_id && calc.categoriesOf(S(), d.group_id).length) { toast('Choose a category.', 'bad'); return false; }
       const rec = {
         ...(existing || {}), id: existing?.id || uid('e_'), amount: Math.round(amount * 100) / 100,
-        description: d.description.trim(), paid_by: d.paid_by, group_id: d.group_id, category_id: d.category_id || '',
+        description: d.description.trim(), paid_by: d.paid_by, pool_id: d.pool_id || '', group_id: d.group_id, category_id: d.category_id || '',
         date: d.date || today(), status: d.status || 'paid', payment_method: d.payment_method || '', notes: (d.notes || '').trim(),
         created_by: existing?.created_by || store.config.me || '',
       };
       if (!existing) rec.created_at = new Date().toISOString();
       store.save('expenses', rec);
       localStorage.setItem(LAST, JSON.stringify({ group: rec.group_id, category: rec.category_id }));
-      toast(existing ? 'Expense updated' : `Added ${money(rec.amount)}`);
+      const pool = S().pools.find((x) => x.id === rec.pool_id);
+      toast(existing ? 'Expense updated' : `Added ${money(rec.amount)}${pool ? ` from ${pool.name}` : ''}`);
     },
   });
+  $('#sheet-form input[name=amount]').addEventListener('input', (ev) => poolHint(ev.target.form));
+  poolHint($('#sheet-form'));
 }
 
 function groupForm(g) {
@@ -949,7 +985,7 @@ function memberForm(m) {
 /* ------------------------------------------------------------------ */
 
 const ACTIONS = {
-  'new-expense': (el) => expenseForm(null, { group: el.dataset.group }),
+  'new-expense': (el) => expenseForm(null, { group: el.dataset.group, pool: el.dataset.pool }),
   'edit-expense': (el) => { const e = S().expenses.find((x) => x.id === el.dataset.id); if (e) expenseForm(e); },
   'delete-expense': (el) => {
     if (!confirm('Delete this expense?')) return;
