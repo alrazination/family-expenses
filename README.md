@@ -1,1 +1,98 @@
-# family-expenses
+# Family Expenses
+
+A family expense and budget tracker that works on phones and in the browser. It installs on the home screen like an app and saves everything to your own Google Sheet.
+
+- **Events** (for example *Wedding 2027*) have one total budget. You can see the total cost, how much each person paid and what is left in each category.
+- **Ongoing groups** (for example *Razin personal*) have a monthly budget for petrol, electricity, groceries and so on.
+- **Pending** expenses (money promised but not paid yet) count against the budget, so you see real commitments.
+- Works offline. Changes made without internet are saved on the phone and sent to the sheet when you're back online.
+- The family passcode is entered **once per phone**. After that the app opens straight away.
+
+You can try it first with **Try it with demo data** on the welcome screen.
+
+---
+
+## Setup (about 10 minutes)
+
+### 1. Create the Google Sheet and the script
+
+1. Go to <https://sheets.new> to create a blank Google Sheet. Name it **Family Expenses**.
+2. In the sheet, open **Extensions → Apps Script**.
+3. Delete everything in `Code.gs` and paste in the whole contents of [`apps-script/Code.gs`](apps-script/Code.gs).
+4. On line 12, change `'change-me'` to your family passcode:
+   ```js
+   const FAMILY_PASSCODE = 'your-family-passcode';
+   ```
+5. Click **Save** (the disk icon).
+6. In the toolbar, choose the function **`setup`** and click **Run**. Google asks for permission: choose your account, then **Advanced → Go to project (unsafe) → Allow**. This is your own script, so it is safe. Google only warns because the script isn't published.
+7. Go back to the sheet. It now has the tabs *Members, Groups, Categories, Expenses* and *Settings*, filled with your family names, *Wedding 2027* and *Razin personal*, in INR.
+
+### 2. Publish the script as a web app
+
+1. In Apps Script, click **Deploy → New deployment**.
+2. Click the gear icon next to "Select type" and choose **Web app**.
+3. Set:
+   - **Execute as:** Me
+   - **Who has access:** Anyone
+
+   The passcode still protects your data. Only the script can read the sheet.
+4. Click **Deploy** and copy the **Web app URL**. It ends in `/exec`.
+
+> **If you edit `Code.gs` later**, go to **Deploy → Manage deployments → ✎ Edit → Version: New version → Deploy**, so the same URL runs the new code.
+
+### 3. Put the app online (free, with GitHub Pages)
+
+1. Create a GitHub repository and upload everything in this folder except `apps-script/`. Including it does no harm.
+2. In the repository, go to **Settings → Pages → Build and deployment → Source: Deploy from a branch**, choose `main` and `/ (root)`, then click **Save**.
+3. After a minute the app is live at `https://<your-username>.github.io/<repo-name>/`.
+
+Any static host works, such as Netlify or Cloudflare Pages. It must use **https**, because installing the app needs it.
+
+### 4. On each phone
+
+1. Open the app link.
+2. Paste the **Web app URL**, enter the **family passcode**, then tap **Connect**.
+3. Choose who you are (Abdullah, Razin or Razeen). This becomes the default "Paid by" on that phone.
+4. Install it:
+   - **Android (Chrome):** menu ⋮ → **Install app** (or **Add to Home screen**)
+   - **iPhone (Safari):** Share button → **Add to Home Screen**
+
+---
+
+## Using it
+
+| To… | Go to |
+|---|---|
+| Add an expense | The big **+** button |
+| See an event's total, who paid what, and what's left per category | **Budgets** → tap the event |
+| Set or change budgets, or add categories | **Budgets** → tap a group → tap a category, or **+ Add** |
+| Create a new event or group | **Budgets** → **+ New event or group** |
+| See each person's spending this month | **People** |
+| Search or filter all expenses | **Expenses** |
+| Add or remove family members, change currency | **Settings** (gear icon) |
+
+Colours: **green** means within budget, **amber** means 80% or more used, **red** means over budget. The home screen lists every category that needs attention.
+
+A group, category or person that already has expenses can't be deleted, so nothing goes missing from the totals. Close an event instead (edit the group and set *Status: Closed*).
+
+You can also look at or edit the data directly in the Google Sheet. Deleted expenses stay in the sheet with `deleted = TRUE`, so nothing is ever lost.
+
+## Files
+
+```
+index.html             app page
+app.css                styles (light and dark mode, mobile first, sidebar on wide screens)
+js/app.js              screens and forms
+js/calc.js             budget maths
+js/store.js            local copy of the data and the offline save queue
+js/api.js              talks to the Google Sheet (and the demo mode)
+sw.js                  offline support (bump VERSION after changing files)
+manifest.webmanifest   install settings and icons
+apps-script/Code.gs    Google Sheets backend
+```
+
+## Planned next (Phase 2)
+
+- Suggestions when something is over budget ("reduce Decoration by ₹50,000 to cover Catering")
+- Month-end forecasts for monthly budgets
+- CSV export
