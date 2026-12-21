@@ -39,10 +39,16 @@ function remoteBackend({ url, passcode }) {
 /* ---------------- Demo backend (localStorage) ---------------- */
 
 const DEMO_KEY = 'fe.demodb';
-const TABLES = ['members', 'groups', 'categories', 'expenses'];
+const TABLES = ['members', 'groups', 'categories', 'expenses', 'pools', 'transfers'];
 
 function loadDemo() {
-  try { const db = JSON.parse(localStorage.getItem(DEMO_KEY)); if (db) return db; } catch { /* reseed */ }
+  try {
+    const db = JSON.parse(localStorage.getItem(DEMO_KEY));
+    if (db) {
+      if (!db.pools || !db.transfers) Object.assign(db, seedMoney()); // demo data from an older version
+      return db;
+    }
+  } catch { /* reseed */ }
   const db = seedDemo();
   localStorage.setItem(DEMO_KEY, JSON.stringify(db));
   return db;
@@ -120,5 +126,27 @@ function seedDemo() {
     e(day(m, 9), 1299, 'Bedsheet', 'g_razin', 'c_items', 'm_razin'),
     e(day(prev, 15), 5600, 'Petrol (month)', 'g_razin', 'c_petrol', 'm_razin'),
   ];
-  return { members, groups, categories: cats, expenses, settings: { currency: 'INR' } };
+  return { members, groups, categories: cats, expenses, ...seedMoney(), settings: { currency: 'INR' } };
+}
+
+function seedMoney() {
+  const m = thisMonth();
+  const prev = shiftMonth(m, -1);
+  const day = (month, d) => `${month}-${String(Math.min(d, Number(today().slice(8)) || d)).padStart(2, '0')}`;
+  let n = 0;
+  const t = (date, type, amount, from_id, to_id, notes = '', from_name = '', to_name = '') =>
+    ({ id: `t_demo${++n}`, date, type, amount, from_id, from_name, to_id, to_name, notes, created_by: '' });
+  return {
+    pools: [{ id: 'p_family', name: 'Family pool', notes: 'Shared money for the wedding and emergencies', status: 'active' }],
+    transfers: [
+      t(day(prev, 2), 'contribution', 100000, 'm_abdullah', 'p_family'),
+      t(day(prev, 3), 'contribution', 50000, 'm_razin', 'p_family'),
+      t(day(prev, 5), 'contribution', 30000, 'm_razeen', 'p_family'),
+      t(day(m, 1), 'contribution', 25000, '', 'p_family', 'Gift at engagement', 'Relatives'),
+      t(day(prev, 20), 'loan', 20000, 'p_family', 'm_razeen', 'Bike repair'),
+      t(day(m, 6), 'repayment', 5000, 'm_razeen', 'p_family'),
+      t(day(m, 4), 'loan', 10000, 'm_abdullah', 'm_razin', 'Laptop'),
+      t(day(m, 9), 'repayment', 3000, 'm_razin', 'm_abdullah'),
+    ],
+  };
 }

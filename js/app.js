@@ -2,6 +2,7 @@ import { $, $$, esc, uid, today, thisMonth, shiftMonth, monthLabel, dateLabel, m
 import * as calc from './calc.js';
 import { store } from './store.js';
 import { resetDemo } from './api.js';
+import * as M from './money.js';
 
 const view = $('#view');
 const S = () => store.state;
@@ -140,6 +141,8 @@ function homeView() {
     }).join('')}</div>
   </section>` : ''}
 
+  ${homeMoneyCard()}
+
   <section class="card">
     <div class="card-head"><h2>Who paid this month</h2><span class="muted">${money(mo.allTotal)}</span></div>
     ${personRows(mo.byPerson)}
@@ -148,6 +151,19 @@ function homeView() {
   <section class="card">
     <div class="card-head"><h2>Recent</h2><a class="link" href="#/expenses">See all</a></div>
     ${recent.length ? `<div class="list">${recent.map((e) => expenseRow(e)).join('')}</div>` : `<p class="empty">Tap <b>+</b> to add your first expense.</p>`}
+  </section>`;
+}
+
+function homeMoneyCard() {
+  const pools = S().pools.filter((p) => p.status !== 'closed');
+  const me = store.config.me;
+  const pos = M.memberPosition(S(), me);
+  if (!pools.length && !pos.owes.length && !pos.owedBy.length) return '';
+  const line = (d, mine) => `<div><span>${mine ? `You owe ${esc(M.nameOf(S(), d.creditor))}` : `${esc(M.nameOf(S(), d.debtor))} owes you`}</span><span class="${mine ? 'over-t' : 'ok-t'}">${money(d.amount)}</span></div>`;
+  return `<section class="card">
+    <div class="card-head"><h2>Money</h2><a class="link" href="#/money">Open</a></div>
+    ${pools.length ? `<div class="kv">${pools.map((p) => `<a href="#/pool/${esc(p.id)}"><span>${esc(p.name)}</span><strong>${money(M.poolStats(S(), p).balance)}</strong></a>`).join('')}</div>` : ''}
+    ${pos.owes.length || pos.owedBy.length ? `<div class="kv divided">${pos.owes.map((d) => line(d, true)).join('')}${pos.owedBy.map((d) => line(d, false)).join('')}</div>` : ''}
   </section>`;
 }
 
@@ -258,6 +274,11 @@ function peopleView(r) {
       <div class="ev-nums"><span class="big">${money(calc.sum(mine))}</span><span class="muted">paid in ${esc(monthLabel(month, true))}</span></div>
       ${groupsList.length ? `<div class="kv">${groupsList.map(([gid, amt]) => `<div><span>${esc(groupById(gid)?.name || 'Other')}</span><span>${money(amt)}</span></div>`).join('')}</div>` : '<p class="empty small">Nothing this month.</p>'}
       <p class="muted small">All time: ${money(allTime)}</p>
+      ${(() => {
+        const pos = M.memberPosition(S(), m.id);
+        if (!pos.owes.length && !pos.owedBy.length) return '';
+        return `<div class="kv divided">${pos.owes.map((d) => `<div><span>Owes ${esc(M.nameOf(S(), d.creditor))}</span><span class="over-t">${money(d.amount)}</span></div>`).join('')}${pos.owedBy.map((d) => `<div><span>${esc(M.nameOf(S(), d.debtor))} owes</span><span class="ok-t">${money(d.amount)}</span></div>`).join('')}</div>`;
+      })()}
     </section>`;
   }).join('') || '<p class="empty">Add family members in Settings.</p>'}</div>`;
 }
@@ -307,6 +328,313 @@ function settingsView() {
   </section>`;
 }
 
+/* ------------------------------------------------------------------ */
+/* Money: pools and loans                                              */
+/* ------------------------------------------------------------------ */
+
+const poolById = (id) => S().pools.find((p) => p.id === id);
+const activePools = () => S().pools.filter((p) => p.status !== 'closed');
+const partyName = (id, name) => M.nameOf(S(), id, name);
+const partyAvatar = (id, name) => {
+  const m = memberById(id);
+  if (m) return avatar(m);
+  if (poolById(id)) return `<span class="avatar pool" aria-hidden="true">${ICON.pool}</span>`;
+  return avatar({ name: name || '?', color: '#8a8a8a' });
+};
+
+function transferText(t) {
+  const from = esc(partyName(t.from_id, t.from_name));
+  const to = esc(partyName(t.to_id, t.to_name));
+  switch (t.type) {
+    case 'contribution': return { who: t.from_id || t.from_name, whoId: t.from_id, title: `${from} put in`, sub: `into ${to}` };
+    case 'loan': return { who: t.to_name, whoId: t.to_id, title: `${to} borrowed`, sub: `from ${from}` };
+    case 'repayment': return { who: t.from_name, whoId: t.from_id, title: `${from} paid back`, sub: `to ${to}` };
+    default: return { who: t.to_name, whoId: t.to_id, title: `Taken out of ${from}`, sub: `to ${to}` };
+  }
+}
+
+function transferRow(t) {
+  const x = transferText(t);
+  const sign = t.type === 'contribution' || t.type === 'repayment' ? 'in' : 'out';
+  return `<button class="row" data-action="edit-money" data-id="${esc(t.id)}">
+    ${partyAvatar(x.whoId, x.who)}
+    <span class="row-main"><span class="row-title">${x.title}</span>
+      <span class="row-sub">${x.sub}${t.notes ? ` · ${esc(t.notes)}` : ''}</span></span>
+    <span class="row-end"><span class="amt ${sign}">${money(t.amount)}</span><span class="badge t-${t.type}">${M.TYPES[t.type]?.short || ''}</span></span>
+  </button>`;
+}
+
+function transferList(list) {
+  if (!list.length) return '<p class="empty">Nothing recorded yet.</p>';
+  const sorted = [...list].sort((a, b) => b.date.localeCompare(a.date) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  let out = ''; let last = null;
+  for (const t of sorted) {
+    if (t.date !== last) { out += `${last === null ? '' : '</div>'}<h4 class="day">${esc(dateLabel(t.date))}</h4><div class="list">`; last = t.date; }
+    out += transferRow(t);
+  }
+  return out + '</div>';
+}
+
+function debtRows(list, { repay = true } = {}) {
+  if (!list.length) return '<p class="empty">Nobody owes anything. 🎉</p>';
+  return `<div class="list">${list.map((d) => `
+    <div class="row static">
+      ${partyAvatar(d.debtor)}
+      <span class="row-main"><span class="row-title">${esc(partyName(d.debtor))} owes ${esc(partyName(d.creditor))}</span>
+        ${repay && memberById(d.debtor) ? `<button class="link small-link" data-action="repay" data-from="${esc(d.debtor)}" data-to="${esc(d.creditor)}" data-amount="${d.amount}">Record repayment</button>` : ''}</span>
+      <span class="row-end"><span class="amt">${money(d.amount)}</span></span>
+    </div>`).join('')}</div>`;
+}
+
+function moneyView() {
+  const pools = [...S().pools].sort((a, b) => (a.status === 'closed') - (b.status === 'closed') || a.name.localeCompare(b.name));
+  const all = M.debts(S());
+  const between = all.filter((d) => memberById(d.debtor) && memberById(d.creditor));
+  const recent = [...S().transfers].sort((a, b) => b.date.localeCompare(a.date) || String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 8);
+  return `
+  <p class="lead">Pools are shared money that people put into and can borrow from. Loans between family members are tracked here too.</p>
+  <div class="btn-row two-btns">
+    <button class="btn primary" data-action="new-money">+ Record money</button>
+    <button class="btn" data-action="new-pool">+ New pool</button>
+  </div>
+
+  <div class="cards">${pools.map((p) => {
+    const s = M.poolStats(S(), p);
+    return `<a class="card pool-card" href="#/pool/${esc(p.id)}">
+      <div class="card-head"><div class="title-line"><span class="avatar pool" aria-hidden="true">${ICON.pool}</span><h3>${esc(p.name)}</h3></div>${p.status === 'closed' ? '<span class="badge">Closed</span>' : ''}</div>
+      <div class="ev-nums"><span class="big ${s.balance < 0 ? 'over-t' : ''}">${money(s.balance)}</span><span class="muted">in the pool</span></div>
+      <div class="kv">
+        <div><span>Put in</span><span>${money(s.putIn)}</span></div>
+        <div><span>Lent out, not yet repaid</span><span>${money(s.outstanding)}</span></div>
+        ${s.takenOut ? `<div><span>Taken out</span><span>${money(s.takenOut)}</span></div>` : ''}
+      </div>
+      ${s.contributors.length ? `<div class="stack-bar">${s.contributors.map((c) => `<span style="width:${(c.share * 100).toFixed(1)}%;background:${esc(c.member?.color || '#9a9a9a')}" title="${esc(c.name)}"></span>`).join('')}</div>
+        <p class="muted small">${s.contributors.slice(0, 4).map((c) => `${esc(c.name)} ${Math.round(c.share * 100)}%`).join(' · ')}</p>` : ''}
+    </a>`;
+  }).join('') || '<p class="empty">No pools yet. Create one to start collecting money together.</p>'}</div>
+
+  <section class="card">
+    <div class="card-head"><h2>Between family members</h2></div>
+    ${debtRows(between)}
+  </section>
+
+  <section>
+    <div class="section-head"><h2>Recent</h2></div>
+    ${transferList(recent)}
+  </section>`;
+}
+
+function poolView(r) {
+  const p = poolById(r.id);
+  if (!p) return '<p class="empty">This pool no longer exists. <a href="#/money">Back to Money</a></p>';
+  const s = M.poolStats(S(), p);
+  return `
+  <section class="card hero">
+    <div class="card-head"><div class="title-line"><h2>${esc(p.name)}</h2>${p.status === 'closed' ? '<span class="badge">Closed</span>' : ''}</div>
+      <button class="icon-btn" data-action="edit-pool" data-id="${esc(p.id)}" aria-label="Edit pool">${ICON.edit}</button></div>
+    ${p.notes ? `<p class="muted small">${esc(p.notes)}</p>` : ''}
+    <div class="hero-num ${s.balance < 0 ? 'over-t' : ''}">${money(s.balance)}</div>
+    <div class="hero-sub">in the pool now</div>
+    <div class="stats">
+      <div><span class="k">Put in</span><span class="v">${money(s.putIn)}</span></div>
+      <div><span class="k">Owed back</span><span class="v">${money(s.outstanding)}</span></div>
+      <div><span class="k">Taken out</span><span class="v">${money(s.takenOut)}</span></div>
+    </div>
+    <div class="btn-row pool-actions">
+      <button class="btn" data-action="new-money" data-type="contribution" data-to="${esc(p.id)}">Put in</button>
+      <button class="btn" data-action="new-money" data-type="loan" data-from="${esc(p.id)}">Borrow</button>
+      <button class="btn" data-action="new-money" data-type="withdrawal" data-from="${esc(p.id)}">Take out</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Who put money in</h2><span class="muted">${money(s.putIn)}</span></div>
+    ${s.contributors.length ? `<div class="list">${s.contributors.map((c) => `
+      <div class="row static">${partyAvatar(c.id, c.name)}
+        <span class="row-main"><span class="row-title">${esc(c.name)}</span>
+          <span class="share"><span style="width:${(c.share * 100).toFixed(1)}%;background:${esc(c.member?.color || '#9a9a9a')}"></span></span></span>
+        <span class="row-end"><span class="amt">${money(c.total)}</span><span class="row-sub">${Math.round(c.share * 100)}%</span></span>
+      </div>`).join('')}</div>` : '<p class="empty">Nobody has put money in yet.</p>'}
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Owes the pool</h2><span class="muted">${money(s.outstanding)}</span></div>
+    ${debtRows(s.borrowers)}
+  </section>
+
+  <section>
+    <div class="section-head"><h2>Activity</h2></div>
+    ${transferList(s.activity)}
+  </section>`;
+}
+
+/* --------------- Money entry form --------------- */
+
+const OTHER = '__other';
+
+function partyChips(name, ids, selected, { other = false, otherName = '' } = {}) {
+  const chips = ids.map((id) => radio(name, id, partyName(id), id === selected, memberById(id)?.color)).join('');
+  const otherChip = other ? radio(name, OTHER, 'Someone else', selected === OTHER) : '';
+  const otherInput = other
+    ? `<input class="input other-name" name="${name === 'from_id' ? 'from_name' : 'to_name'}" placeholder="Who? (e.g. Relatives, Salary)" maxlength="80" value="${esc(otherName)}" ${selected === OTHER ? '' : 'hidden'}>`
+    : '';
+  return `<div class="chips">${chips}${otherChip}</div>${otherInput}`;
+}
+
+function moneyFields(type, v) {
+  const members = S().members.map((m) => m.id);
+  const pools = activePools().map((p) => p.id);
+  const field = (label, html) => `<fieldset class="field"><legend>${label}</legend>${html}</fieldset>`;
+  if (!pools.length && type !== 'loan' && type !== 'repayment') {
+    return `<p class="muted">Create a pool first.</p><button type="button" class="btn" data-action="new-pool">+ New pool</button>`;
+  }
+  switch (type) {
+    case 'contribution':
+      return field('Into pool', partyChips('to_id', pools, v.to_id))
+        + field('Who put it in', partyChips('from_id', members, v.from_id, { other: true, otherName: v.from_name }));
+    case 'loan': {
+      const lenders = [...pools, ...members.filter((id) => id !== v.to_id)];
+      return field('Who is borrowing', partyChips('to_id', members, v.to_id))
+        + field('Borrowing from', partyChips('from_id', lenders, lenders.includes(v.from_id) ? v.from_id : lenders[0]));
+    }
+    case 'repayment': {
+      const lenders = [...pools, ...members.filter((id) => id !== v.from_id)];
+      const owedTo = M.debts(S()).find((d) => d.debtor === v.from_id)?.creditor;
+      const pick = lenders.includes(v.to_id) ? v.to_id : (lenders.includes(owedTo) ? owedTo : lenders[0]);
+      return field('Who is paying back', partyChips('from_id', members, v.from_id))
+        + field('Paying back to', partyChips('to_id', lenders, pick));
+    }
+    default:
+      return field('From pool', partyChips('from_id', pools, v.from_id))
+        + field('Given to', partyChips('to_id', members, v.to_id, { other: true, otherName: v.to_name }));
+  }
+}
+
+function defaults(type, preset = {}) {
+  const me = store.config.me || S().members[0]?.id || '';
+  const pool = activePools()[0]?.id || '';
+  const myDebt = M.debts(S()).find((d) => d.debtor === me);
+  const base = {
+    contribution: { from_id: me, to_id: pool },
+    loan: { from_id: pool, to_id: me },
+    repayment: { from_id: me, to_id: myDebt?.creditor || pool },
+    withdrawal: { from_id: pool, to_id: me },
+  }[type];
+  return { from_name: '', to_name: '', ...base, ...preset };
+}
+
+function moneyHint(form) {
+  const d = Object.fromEntries(new FormData(form).entries());
+  const pool = poolById(d.from_id);
+  if ((d.type === 'loan' || d.type === 'withdrawal') && pool) {
+    return `${esc(pool.name)} has ${money(M.poolStats(S(), pool).balance)} available.`;
+  }
+  if (d.type === 'repayment' && d.from_id && d.to_id) {
+    const o = M.owed(S(), d.from_id, d.to_id);
+    return o > 0
+      ? `${esc(partyName(d.from_id))} owes ${esc(partyName(d.to_id))} ${money(o)}. <button type="button" class="link" data-action="fill-amount" data-amount="${o}">Repay all</button>`
+      : `${esc(partyName(d.from_id))} doesn't owe ${esc(partyName(d.to_id))} anything.`;
+  }
+  if (d.type === 'loan' && d.from_id && d.to_id) {
+    const o = M.owed(S(), d.to_id, d.from_id);
+    return o > 0 ? `${esc(partyName(d.to_id))} already owes ${esc(partyName(d.from_id))} ${money(o)}.` : '';
+  }
+  return '';
+}
+
+function moneyForm(existing, preset = {}) {
+  if (!S().members.length) { toast('Add family members first (Settings).'); return; }
+  const type0 = existing?.type || preset.type || (activePools().length ? 'contribution' : 'loan');
+  const v0 = existing
+    ? { ...existing, from_id: existing.from_id || (existing.from_name ? OTHER : ''), to_id: existing.to_id || (existing.to_name ? OTHER : '') }
+    : defaults(type0, preset);
+  const sym = currencySymbol();
+
+  openSheet(existing ? 'Edit money entry' : 'Record money', `
+    <fieldset class="field"><legend>What happened?</legend><div class="seg seg-4">
+      ${Object.entries(M.TYPES).map(([k, t]) => radio('type', k, t.label, k === type0)).join('')}</div></fieldset>
+    <label class="amount-field">${sym ? `<span class="cur">${esc(sym)}</span>` : ''}
+      <input name="amount" inputmode="decimal" placeholder="0" value="${existing ? esc(existing.amount) : esc(preset.amount || '')}" autocomplete="off" autofocus aria-label="Amount"></label>
+    <div id="money-fields" class="stack">${moneyFields(type0, v0)}</div>
+    <p id="money-hint" class="hint"></p>
+    <div class="two">
+      <label class="field"><span>Date</span><input class="input" type="date" name="date" value="${esc(existing?.date || today())}"></label>
+      <label class="field"><span>Note</span><input class="input" name="notes" maxlength="200" placeholder="Optional" value="${esc(existing?.notes || '')}"></label>
+    </div>
+    <div class="sheet-actions">
+      ${existing ? `<button type="button" class="btn ghost danger" data-action="delete-money" data-id="${esc(existing.id)}">Delete</button>` : ''}
+      <button class="btn primary grow" type="submit">${existing ? 'Save changes' : 'Save'}</button>
+    </div>`, {
+    change(ev) {
+      const form = ev.target.form;
+      const type = form.querySelector('input[name=type]:checked')?.value;
+      if (ev.target.name === 'type') $('#money-fields').innerHTML = moneyFields(type, defaults(type));
+      else if ((type === 'loan' && ev.target.name === 'to_id') || (type === 'repayment' && ev.target.name === 'from_id')) {
+        // the person can't borrow from / repay themselves: rebuild the other list without them
+        const d = Object.fromEntries(new FormData(form).entries());
+        $('#money-fields').innerHTML = moneyFields(type, d);
+      }
+      $$('.other-name', form).forEach((inp) => {
+        const sel = form.querySelector(`input[name=${inp.name === 'from_name' ? 'from_id' : 'to_id'}]:checked`);
+        inp.hidden = sel?.value !== OTHER;
+      });
+      $('#money-hint').innerHTML = moneyHint(form);
+    },
+    submit(d) {
+      const amount = Number(String(d.amount).replace(/,/g, ''));
+      if (!(amount > 0)) { toast('Enter an amount more than 0.', 'bad'); return false; }
+      const rec = {
+        ...(existing || {}), id: existing?.id || uid('t_'), type: d.type, amount: Math.round(amount * 100) / 100,
+        date: d.date || today(), notes: (d.notes || '').trim(),
+        from_id: d.from_id === OTHER ? '' : (d.from_id || ''), from_name: d.from_id === OTHER ? (d.from_name || '').trim() : '',
+        to_id: d.to_id === OTHER ? '' : (d.to_id || ''), to_name: d.to_id === OTHER ? (d.to_name || '').trim() : '',
+        created_by: existing?.created_by || store.config.me || '',
+      };
+      if (!rec.from_id && !rec.from_name) { toast('Choose where the money came from.', 'bad'); return false; }
+      if (!rec.to_id && !rec.to_name) { toast('Choose where the money went.', 'bad'); return false; }
+      if (rec.from_id && rec.from_id === rec.to_id) { toast('From and to must be different.', 'bad'); return false; }
+
+      // Warnings use the numbers without this entry, so editing doesn't count it twice.
+      const others = { ...S(), transfers: S().transfers.filter((t) => t.id !== rec.id) };
+      const pool = poolById(rec.from_id);
+      if ((rec.type === 'loan' || rec.type === 'withdrawal') && pool) {
+        const bal = M.poolStats(others, pool).balance;
+        if (rec.amount > bal + 0.005 && !confirm(`${pool.name} only has ${money(bal)}. Save anyway?`)) return false;
+      }
+      if (rec.type === 'repayment') {
+        const o = M.owed(others, rec.from_id, rec.to_id);
+        if (rec.amount > o + 0.005 && !confirm(`${partyName(rec.from_id)} only owes ${partyName(rec.to_id)} ${money(o)}. Save anyway?`)) return false;
+      }
+      if (!existing) rec.created_at = new Date().toISOString();
+      store.save('transfers', rec);
+      toast(existing ? 'Saved' : `${M.TYPES[rec.type].short} ${money(rec.amount)}`);
+    },
+  });
+  $('#money-hint').innerHTML = moneyHint($('#sheet-form'));
+}
+
+function poolForm(p) {
+  const isNew = !p;
+  p = p || { id: '', name: '', notes: '', status: 'active' };
+  const used = !isNew && S().transfers.some((t) => t.from_id === p.id || t.to_id === p.id);
+  openSheet(isNew ? 'New pool' : 'Edit pool', `
+    <label class="field"><span>Name</span><input class="input" name="name" required maxlength="80" value="${esc(p.name)}" placeholder="e.g. Family pool, Wedding fund" autofocus></label>
+    <label class="field"><span>What is it for?</span><textarea class="input" name="notes" rows="2" maxlength="300">${esc(p.notes)}</textarea></label>
+    ${isNew ? '' : `<fieldset class="field"><legend>Status</legend><div class="seg">${radio('status', 'active', 'Active', p.status !== 'closed')}${radio('status', 'closed', 'Closed', p.status === 'closed')}</div></fieldset>`}
+    <div class="sheet-actions">
+      ${isNew ? '' : `<button type="button" class="btn ghost danger" data-action="delete-pool" data-id="${esc(p.id)}" ${used ? 'data-blocked="1"' : ''}>Delete</button>`}
+      <button class="btn primary grow" type="submit">${isNew ? 'Create pool' : 'Save'}</button>
+    </div>`, {
+    submit(d) {
+      if (!d.name.trim()) return false;
+      const rec = { ...p, id: p.id || uid('p_'), name: d.name.trim(), notes: (d.notes || '').trim(), status: d.status || p.status || 'active' };
+      store.save('pools', rec);
+      if (isNew) location.hash = `#/pool/${rec.id}`;
+      toast(isNew ? 'Pool created' : 'Saved');
+    },
+  });
+}
+
 /* --------------- First run --------------- */
 
 function welcomeView() {
@@ -349,6 +677,8 @@ const ROUTES = {
   groups: { title: 'Budgets', tab: 'groups', render: groupsView },
   group: { title: 'Budget', tab: 'groups', render: groupView, back: '#/groups' },
   people: { title: 'People', tab: 'people', render: peopleView },
+  money: { title: 'Money', tab: 'money', render: moneyView },
+  pool: { title: 'Pool', tab: 'money', render: poolView, back: '#/money' },
   settings: { title: 'Settings', tab: 'settings', render: settingsView },
 };
 
@@ -383,6 +713,10 @@ function render() {
   const back = $('#back');
   back.hidden = !route.back; if (route.back) back.href = route.back;
   $$('.tabbar a[data-tab]').forEach((a) => a.classList.toggle('on', a.dataset.tab === route.tab));
+  const fab = $('#fab'); const moneyMode = route.tab === 'money';
+  fab.dataset.mode = moneyMode ? 'money' : 'expense';
+  fab.setAttribute('aria-label', moneyMode ? 'Record money' : 'Add expense');
+  $('span', fab).textContent = moneyMode ? 'Record money' : 'Add expense';
 
   if (focusId) { const el = document.getElementById(focusId); if (el) { el.focus(); if (caret != null) try { el.setSelectionRange(caret, caret); } catch { /* not text */ } } }
   const key = location.hash;
@@ -605,6 +939,27 @@ const ACTIONS = {
     if (!confirm('Remove this family member?')) return;
     store.remove('members', el.dataset.id); closeSheet();
   },
+  'new-money': (el) => {
+    const preset = {};
+    if (el.dataset.type) preset.type = el.dataset.type;
+    if (el.dataset.from) preset.from_id = el.dataset.from;
+    if (el.dataset.to) preset.to_id = el.dataset.to;
+    moneyForm(null, preset);
+  },
+  'edit-money': (el) => { const t = S().transfers.find((x) => x.id === el.dataset.id); if (t) moneyForm(t); },
+  'delete-money': (el) => {
+    if (!confirm('Delete this money entry?')) return;
+    store.remove('transfers', el.dataset.id); closeSheet(); toast('Deleted');
+  },
+  repay: (el) => moneyForm(null, { type: 'repayment', from_id: el.dataset.from, to_id: el.dataset.to, amount: Math.round(Number(el.dataset.amount) * 100) / 100 }),
+  'fill-amount': (el) => { $('#sheet-form input[name=amount]').value = Math.round(Number(el.dataset.amount) * 100) / 100; },
+  'new-pool': () => poolForm(null),
+  'edit-pool': (el) => poolForm(poolById(el.dataset.id)),
+  'delete-pool': (el) => {
+    if (el.dataset.blocked) { alert('This pool has money entries. Set its status to "Closed" instead.'); return; }
+    if (!confirm('Delete this pool?')) return;
+    store.remove('pools', el.dataset.id); closeSheet(); location.hash = '#/money';
+  },
   'set-me': (el) => { store.setConfig({ me: el.dataset.id }); render(); },
   'close-sheet': () => closeSheet(),
   sync: () => store.refresh(),
@@ -659,20 +1014,31 @@ document.addEventListener('input', (ev) => {
   $('#exp-results').innerHTML = expenseResults();
 });
 
-$('#fab').addEventListener('click', (ev) => { ev.preventDefault(); if (store.config.mode && store.config.me) expenseForm(null); });
+$('#fab').addEventListener('click', (ev) => {
+  ev.preventDefault();
+  if (!store.config.mode || !store.config.me) return;
+  const r = parseHash();
+  if (ev.currentTarget.dataset.mode === 'money') moneyForm(null, r.name === 'pool' ? { type: 'contribution', to_id: r.id } : {});
+  else expenseForm(null);
+});
 
 /* ------------------------------------------------------------------ */
 /* Boot                                                                */
 /* ------------------------------------------------------------------ */
 
 const ICON = {
+  pool: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3v3a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V5"/></svg>',
   edit: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
 };
 
 let installPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; if (parseHash().name === 'settings') render(); });
 
-store.onRejected = (msg) => { toast(`Not saved: ${msg}`, 'bad'); setTimeout(() => store.refresh(), 500); };
+store.onRejected = (msg) => {
+  const old = /Unknown table/i.test(msg);
+  toast(old ? 'Not saved: update the Google Apps Script code to the latest version (see README).' : `Not saved: ${msg}`, 'bad');
+  setTimeout(() => store.refresh(), 500);
+};
 store.on(render);
 window.addEventListener('hashchange', render);
 window.addEventListener('online', () => store.refresh());
@@ -682,5 +1048,7 @@ render();
 store.refresh();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) location.reload(); });
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

@@ -21,13 +21,18 @@ const TABLES = {
   categories: { sheet: 'Categories', cols: ['id', 'group_id', 'name', 'budget', 'sort', 'deleted'] },
   expenses:   { sheet: 'Expenses',   cols: ['id', 'date', 'amount', 'description', 'group_id', 'category_id', 'paid_by',
                                             'status', 'payment_method', 'notes', 'created_by', 'created_at', 'updated_at', 'deleted'] },
+  pools:      { sheet: 'Pools',      cols: ['id', 'name', 'notes', 'status', 'deleted'] },
+  // Money in/out of pools and loans between people.
+  transfers:  { sheet: 'Money',      cols: ['id', 'date', 'type', 'amount', 'from_id', 'from_name', 'to_id', 'to_name',
+                                            'notes', 'created_by', 'created_at', 'updated_at', 'deleted'] },
 };
+const TRANSFER_TYPES = ['contribution', 'loan', 'repayment', 'withdrawal'];
 const SETTINGS_SHEET = 'Settings';
 const NUMBER_COLS = ['amount', 'budget', 'sort'];
 const DATE_COLS = ['date', 'start_date', 'end_date'];
 // Kept as plain text so Sheets doesn't turn ids/dates into numbers or dates.
 const TEXT_COLS = ['id', 'date', 'start_date', 'end_date', 'group_id', 'category_id', 'paid_by', 'created_by',
-                   'created_at', 'updated_at', 'color', 'type', 'status'];
+                   'created_at', 'updated_at', 'color', 'type', 'status', 'from_id', 'to_id'];
 
 /* ------------------------------------------------------------------ */
 /* ▶ RUN THIS ONE: creates the tabs and starter data. Safe to re-run.  */
@@ -53,6 +58,11 @@ function setup() {
       ['g_razin', 'Home items', 4000], ['g_razin', 'Phone & internet', 1500],
     ].forEach((c, i) => upsert('categories', { id: 'c_' + (i + 1), group_id: c[0], name: c[1], budget: c[2], sort: i }));
   }
+  ensureSheet(ss, TABLES.pools);
+  ensureSheet(ss, TABLES.transfers);
+  if (readTable(TABLES.pools).length === 0) {
+    upsert('pools', { id: 'p_family', name: 'Family pool', notes: '', status: 'active' });
+  }
   const settings = readSettings();
   if (!settings.currency) saveSetting('currency', 'INR');
 
@@ -60,7 +70,7 @@ function setup() {
   if (blank && blank.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(blank);
 
   const msg = 'Family Expenses is set up in "' + ss.getName() + '": ' +
-    ['Members', 'Groups', 'Categories', 'Expenses', 'Settings'].filter(n => ss.getSheetByName(n)).join(', ');
+    ['Members', 'Groups', 'Categories', 'Expenses', 'Pools', 'Money', 'Settings'].filter(n => ss.getSheetByName(n)).join(', ');
   console.log(msg);
   try { ss.toast(msg, 'Family Expenses', 8); } catch (e) { /* no sheet window open */ }
   return msg;
@@ -79,8 +89,9 @@ function getSS() {
 
 /** Runs setup automatically the first time the app connects. */
 function ensureSetup() {
-  if (getSS().getSheetByName('Members')) return;
-  withLock(() => { if (!getSS().getSheetByName('Members')) setup(); });
+  const ss = getSS();
+  if (ss.getSheetByName('Members') && ss.getSheetByName('Money')) return;
+  withLock(() => { if (!getSS().getSheetByName('Members') || !getSS().getSheetByName('Money')) setup(); });
 }
 
 /* ------------------------------------------------------------------ */
@@ -91,13 +102,15 @@ function ensureSetup() {
 function doGet() {
   try {
     const ss = getSS();
-    const tabs = ['Members', 'Groups', 'Categories', 'Expenses', 'Settings'].filter(n => ss.getSheetByName(n));
+    const all = ['Members', 'Groups', 'Categories', 'Expenses', 'Pools', 'Money', 'Settings'];
+    const tabs = all.filter(n => ss.getSheetByName(n));
     return json({
       ok: true,
       result: 'Family Expenses API is running. Use the app to connect.',
       sheet: ss.getName(),
       tabs_found: tabs,
-      setup_done: tabs.length === 5,
+      setup_done: tabs.length === all.length,
+      version: 2,
       passcode_set: FAMILY_PASSCODE !== 'change-me',
     });
   } catch (err) {
@@ -214,6 +227,7 @@ function upsert(key, rec, allowDelete) {
   if (headers.indexOf('created_at') >= 0 && !current.created_at) merged.created_at = clean.created_at || now;
 
   if (key === 'expenses' && !merged.deleted) validateExpense(merged);
+  if (key === 'transfers' && !merged.deleted) validateTransfer(merged);
 
   const row = headers.map(h => (merged[h] === undefined || merged[h] === null) ? '' : merged[h]);
   if (rowIdx > 0) sh.getRange(rowIdx + 1, 1, 1, headers.length).setValues([row]);
@@ -246,6 +260,15 @@ function validateExpense(e) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(e.date))) throw new Error('Date must be YYYY-MM-DD.');
   if (!e.group_id) throw new Error('Expense needs a group.');
   if (!e.paid_by) throw new Error('Expense needs a payer.');
+}
+
+function validateTransfer(t) {
+  if (TRANSFER_TYPES.indexOf(t.type) < 0) throw new Error('Unknown money entry type.');
+  if (!(Number(t.amount) > 0)) throw new Error('Amount must be more than 0.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(t.date))) throw new Error('Date must be YYYY-MM-DD.');
+  if (!t.from_id && !t.from_name) throw new Error('Say who the money came from.');
+  if (!t.to_id && !t.to_name) throw new Error('Say who the money went to.');
+  if (t.from_id && t.from_id === t.to_id) throw new Error('From and to must be different.');
 }
 
 function saveSetting(key, value) {

@@ -1,13 +1,14 @@
 // Bump VERSION whenever app files change so phones pick up the new version.
-const VERSION = 'fe-v1';
+const VERSION = 'fe-v2';
 const SHELL = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/api.js', 'js/calc.js', 'js/store.js', 'js/util.js',
+  'js/app.js', 'js/api.js', 'js/calc.js', 'js/money.js', 'js/store.js', 'js/util.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser cache, so a new version really fetches new files.
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

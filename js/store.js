@@ -4,7 +4,7 @@
 import { makeBackend, ApiError } from './api.js';
 
 const K = { config: 'fe.config', cache: 'fe.cache', queue: 'fe.queue' };
-const TABLES = ['members', 'groups', 'categories', 'expenses'];
+const TABLES = ['members', 'groups', 'categories', 'expenses', 'pools', 'transfers'];
 
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const keep = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -16,6 +16,7 @@ function normalize(data = {}) {
   }
   for (const e of s.expenses) { e.amount = Number(e.amount) || 0; e.date = String(e.date || '').slice(0, 10); }
   for (const c of s.categories) { c.budget = Number(c.budget) || 0; c.sort = Number(c.sort) || 0; }
+  for (const t of s.transfers) { t.amount = Number(t.amount) || 0; t.date = String(t.date || '').slice(0, 10); }
   return s;
 }
 
