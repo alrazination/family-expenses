@@ -18,16 +18,19 @@ You can try it first with **Try it with demo data** on the welcome screen.
 
 ### 1. Create the Google Sheet and the script
 
-1. Go to <https://sheets.new> to create a blank Google Sheet. Name it **Family Expenses**.
-2. In the sheet, open **Extensions → Apps Script**.
+1. Go to <https://sheets.new> to create a blank Google Sheet. Name it **Family Expenses**. Use only **one** sheet: delete any extra copies, so you don't end up with two.
+2. **In that sheet**, open **Extensions → Apps Script**. Don't create the script at script.google.com: it has to be attached to the sheet.
 3. Delete everything in `Code.gs` and paste in the whole contents of [`apps-script/Code.gs`](apps-script/Code.gs).
-4. On line 12, change `'change-me'` to your family passcode:
+4. Near the top, change `'change-me'` to your family passcode:
    ```js
    const FAMILY_PASSCODE = 'your-family-passcode';
    ```
 5. Click **Save** (the disk icon).
-6. In the toolbar, choose the function **`setup`** and click **Run**. Google asks for permission: choose your account, then **Advanced → Go to project (unsafe) → Allow**. This is your own script, so it is safe. Google only warns because the script isn't published.
-7. Go back to the sheet. It now has the tabs *Members, Groups, Categories, Expenses* and *Settings*, filled with your family names, *Wedding 2027* and *Razin personal*, in INR.
+6. In the toolbar, the dropdown next to **Run** must show **`setup`**. It often starts on another function, so pick `setup` from the list. Then click **Run**.
+   Google asks for permission: choose your account, then **Advanced → Go to project (unsafe) → Allow**. This is your own script, so it is safe. Google only warns because the script isn't published.
+7. Go back to the sheet. You should see a message "Family Expenses is set up", and the tabs *Members, Groups, Categories, Expenses* and *Settings*.
+
+If you skip step 6, the sheet sets itself up the first time the app connects. After a reload, the sheet also has a **Family Expenses → Set up / repair sheet** menu.
 
 ### 2. Publish the script as a web app
 
@@ -39,8 +42,9 @@ You can try it first with **Try it with demo data** on the welcome screen.
 
    The passcode still protects your data. Only the script can read the sheet.
 4. Click **Deploy** and copy the **Web app URL**. It ends in `/exec`.
+5. **Check it:** open that URL in your browser. You should see `"setup_done":true` and `"passcode_set":true`. If you see a Google sign-in page instead, set *Who has access* to **Anyone**. If it says the script "is not attached to a Google Sheet", redo step 1.2.
 
-> **If you edit `Code.gs` later**, go to **Deploy → Manage deployments → ✎ Edit → Version: New version → Deploy**, so the same URL runs the new code.
+> **Every time you edit `Code.gs`** (including changing the passcode), go to **Deploy → Manage deployments → ✎ Edit → Version: New version → Deploy**, so the same URL runs the new code.
 
 ### 3. Put the app online (free, with GitHub Pages)
 

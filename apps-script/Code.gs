@@ -1,8 +1,12 @@
 /**
  * Family Expenses – Google Sheets backend (Google Apps Script)
  *
+ * IMPORTANT: paste this into the sheet's own script editor
+ * (open the Google Sheet > Extensions > Apps Script), not script.google.com.
+ *
  * 1. Change FAMILY_PASSCODE below to something only your family knows.
- * 2. Run `setup` once (select it in the toolbar, press Run, allow access).
+ * 2. Make sure `setup` is selected in the toolbar next to Run, press Run,
+ *    and allow access. (The app also runs it automatically on first connect.)
  * 3. Deploy > New deployment > Web app
  *      Execute as: Me
  *      Who has access: Anyone
@@ -26,11 +30,79 @@ const TEXT_COLS = ['id', 'date', 'start_date', 'end_date', 'group_id', 'category
                    'created_at', 'updated_at', 'color', 'type', 'status'];
 
 /* ------------------------------------------------------------------ */
+/* ▶ RUN THIS ONE: creates the tabs and starter data. Safe to re-run.  */
+/* ------------------------------------------------------------------ */
+function setup() {
+  const ss = getSS();
+  Object.keys(TABLES).forEach(k => ensureSheet(ss, TABLES[k]));
+  ensureSettingsSheet();
+
+  // Starter data (placeholders – rename or delete them in the app).
+  if (readTable(TABLES.members).length === 0) {
+    [['m_abdullah', 'Abdullah', '#1f6f50'], ['m_razin', 'Razin', '#2f6fb5'], ['m_razeen', 'Razeen', '#c27a12']]
+      .forEach(m => upsert('members', { id: m[0], name: m[1], color: m[2] }));
+  }
+  if (readTable(TABLES.groups).length === 0) {
+    upsert('groups', { id: 'g_wedding', name: 'Wedding 2027', type: 'event', status: 'active' });
+    upsert('groups', { id: 'g_razin', name: 'Razin personal', type: 'ongoing', status: 'active' });
+    // Placeholder budgets in INR – change them in the app.
+    [
+      ['g_wedding', 'Catering', 600000], ['g_wedding', 'Auditorium', 300000], ['g_wedding', 'Decoration', 150000],
+      ['g_wedding', 'Clothing & jewellery', 250000], ['g_wedding', 'Photography', 120000], ['g_wedding', 'Invitations', 30000],
+      ['g_razin', 'Petrol', 6000], ['g_razin', 'Electricity', 3000], ['g_razin', 'Groceries', 8000],
+      ['g_razin', 'Home items', 4000], ['g_razin', 'Phone & internet', 1500],
+    ].forEach((c, i) => upsert('categories', { id: 'c_' + (i + 1), group_id: c[0], name: c[1], budget: c[2], sort: i }));
+  }
+  const settings = readSettings();
+  if (!settings.currency) saveSetting('currency', 'INR');
+
+  const blank = ss.getSheetByName('Sheet1');
+  if (blank && blank.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(blank);
+
+  const msg = 'Family Expenses is set up in "' + ss.getName() + '": ' +
+    ['Members', 'Groups', 'Categories', 'Expenses', 'Settings'].filter(n => ss.getSheetByName(n)).join(', ');
+  console.log(msg);
+  try { ss.toast(msg, 'Family Expenses', 8); } catch (e) { /* no sheet window open */ }
+  return msg;
+}
+
+/** Adds a "Family Expenses" menu to the sheet, so setup can also be run from there. */
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Family Expenses').addItem('Set up / repair sheet', 'setup').addToUi();
+}
+
+function getSS() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('This script is not attached to a Google Sheet. Open your sheet, go to Extensions > Apps Script, and paste the code there.');
+  return ss;
+}
+
+/** Runs setup automatically the first time the app connects. */
+function ensureSetup() {
+  if (getSS().getSheetByName('Members')) return;
+  withLock(() => { if (!getSS().getSheetByName('Members')) setup(); });
+}
+
+/* ------------------------------------------------------------------ */
 /* HTTP entry points                                                   */
 /* ------------------------------------------------------------------ */
 
+/** Open the Web App URL in a browser to check the connection. */
 function doGet() {
-  return json({ ok: true, result: 'Family Expenses API is running. Use the app to connect.' });
+  try {
+    const ss = getSS();
+    const tabs = ['Members', 'Groups', 'Categories', 'Expenses', 'Settings'].filter(n => ss.getSheetByName(n));
+    return json({
+      ok: true,
+      result: 'Family Expenses API is running. Use the app to connect.',
+      sheet: ss.getName(),
+      tabs_found: tabs,
+      setup_done: tabs.length === 5,
+      passcode_set: FAMILY_PASSCODE !== 'change-me',
+    });
+  } catch (err) {
+    return json({ ok: false, error: String((err && err.message) || err) });
+  }
 }
 
 function doPost(e) {
@@ -42,6 +114,7 @@ function doPost(e) {
     if (String(req.passcode || '') !== String(FAMILY_PASSCODE)) {
       return json({ ok: false, code: 'AUTH', error: 'Wrong passcode.' });
     }
+    ensureSetup();
     const p = req.payload || {};
     switch (req.action) {
       case 'ping':        return json({ ok: true, result: { ok: true } });
@@ -76,7 +149,7 @@ function getAll() {
     out[key] = readTable(TABLES[key]).filter(r => !r.deleted);
   });
   out.settings = readSettings();
-  out.settings.sheet_url = SpreadsheetApp.getActiveSpreadsheet().getUrl();
+  out.settings.sheet_url = getSS().getUrl();
   return out;
 }
 
@@ -107,7 +180,7 @@ function rowToObj(headers, row) {
 }
 
 function readSettings() {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SETTINGS_SHEET);
+  const sh = getSS().getSheetByName(SETTINGS_SHEET);
   const out = {};
   if (!sh) return out;
   sh.getDataRange().getValues().slice(1).forEach(r => { if (r[0] !== '') out[String(r[0])] = r[1]; });
@@ -177,7 +250,7 @@ function validateExpense(e) {
 
 function saveSetting(key, value) {
   if (!key) throw new Error('Missing setting key.');
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SETTINGS_SHEET) || ensureSettingsSheet();
+  const sh = getSS().getSheetByName(SETTINGS_SHEET) || ensureSettingsSheet();
   const values = sh.getDataRange().getValues();
   const v = String(value == null ? '' : value).slice(0, 200);
   for (let i = 1; i < values.length; i++) {
@@ -192,7 +265,7 @@ function saveSetting(key, value) {
 /* ------------------------------------------------------------------ */
 
 function sheetFor(t) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = getSS();
   return ss.getSheetByName(t.sheet) || ensureSheet(ss, t);
 }
 
@@ -211,7 +284,7 @@ function ensureSheet(ss, t) {
 }
 
 function ensureSettingsSheet() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = getSS();
   let sh = ss.getSheetByName(SETTINGS_SHEET);
   if (!sh) {
     sh = ss.insertSheet(SETTINGS_SHEET);
@@ -220,33 +293,4 @@ function ensureSettingsSheet() {
     sh.setFrozenRows(1);
   }
   return sh;
-}
-
-/** Run once from the Apps Script editor. Safe to run again. */
-function setup() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  Object.keys(TABLES).forEach(k => ensureSheet(ss, TABLES[k]));
-  ensureSettingsSheet();
-
-  // Starter data (placeholders – rename or delete them in the app).
-  if (readTable(TABLES.members).length === 0) {
-    [['m_abdullah', 'Abdullah', '#1f6f50'], ['m_razin', 'Razin', '#2f6fb5'], ['m_razeen', 'Razeen', '#c27a12']]
-      .forEach(m => upsert('members', { id: m[0], name: m[1], color: m[2] }));
-  }
-  if (readTable(TABLES.groups).length === 0) {
-    upsert('groups', { id: 'g_wedding', name: 'Wedding 2027', type: 'event', status: 'active' });
-    upsert('groups', { id: 'g_razin', name: 'Razin personal', type: 'ongoing', status: 'active' });
-    // Placeholder budgets in INR – change them in the app.
-    [
-      ['g_wedding', 'Catering', 600000], ['g_wedding', 'Auditorium', 300000], ['g_wedding', 'Decoration', 150000],
-      ['g_wedding', 'Clothing & jewellery', 250000], ['g_wedding', 'Photography', 120000], ['g_wedding', 'Invitations', 30000],
-      ['g_razin', 'Petrol', 6000], ['g_razin', 'Electricity', 3000], ['g_razin', 'Groceries', 8000],
-      ['g_razin', 'Home items', 4000], ['g_razin', 'Phone & internet', 1500],
-    ].forEach((c, i) => upsert('categories', { id: 'c_' + (i + 1), group_id: c[0], name: c[1], budget: c[2], sort: i }));
-  }
-  const settings = readSettings();
-  if (!settings.currency) saveSetting('currency', 'INR');
-
-  const blank = ss.getSheetByName('Sheet1');
-  if (blank && blank.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(blank);
 }
