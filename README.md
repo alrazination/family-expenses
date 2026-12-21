@@ -1,5 +1,7 @@
 # Family Expenses
 
+**App link:** <https://alrazination.github.io/family-expenses/> (live once GitHub Pages is turned on, see step 3)
+
 A family expense and budget tracker that works on phones and in the browser. It installs on the home screen like an app and saves everything to your own Google Sheet.
 
 - **Events** (for example *Wedding 2027*) have one total budget. You can see the total cost, how much each person paid and what is left in each category.
@@ -42,9 +44,10 @@ You can try it first with **Try it with demo data** on the welcome screen.
 
 ### 3. Put the app online (free, with GitHub Pages)
 
-1. Create a GitHub repository and upload everything in this folder except `apps-script/`. Including it does no harm.
-2. In the repository, go to **Settings → Pages → Build and deployment → Source: Deploy from a branch**, choose `main` and `/ (root)`, then click **Save**.
-3. After a minute the app is live at `https://<your-username>.github.io/<repo-name>/`.
+The code is already in <https://github.com/alrazination/family-expenses>.
+
+1. In the repository, go to **Settings → Pages → Build and deployment → Source: Deploy from a branch**, choose `main` and `/ (root)`, then click **Save**.
+2. After a minute the app is live at <https://alrazination.github.io/family-expenses/>.
 
 Any static host works, such as Netlify or Cloudflare Pages. It must use **https**, because installing the app needs it.
 
